@@ -120,11 +120,42 @@ updateChapters();
 
 const examScope = byId('exam-scope');
 examScope.append(new Option('全部课程', 'all'),new Option(courseNames.physics,'physics'),new Option(courseNames.complex,'complex'));
-for (const deck of decks) examScope.append(new Option(deck.name, 'deck:' + deck.id));
+const excludedChapters = new Set();
+const types = {choice:'选择题', fill:'填空题', long:'大题'};
+function questionType(question) {
+  if (question.type === '选择题') return 'choice';
+  if (question.type === '填空题') return 'fill';
+  return 'long';
+}
+
+function scopedExamChapters() {
+  const scope = examScope.value || 'all';
+  return decks.filter(deck => scope.startsWith('deck:') ? String(deck.id) === scope.slice(5) : belongs({deck},scope));
+}
+
+function renderChapterChoices() {
+  const candidates = scopedExamChapters();
+  const picks = candidates.map(deck => {
+    const label = document.createElement('label');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = !excludedChapters.has(deck.id);
+    checkbox.onchange = () => {
+      if (checkbox.checked) excludedChapters.delete(deck.id);
+      else excludedChapters.add(deck.id);
+      renderBuilder();
+    };
+    label.append(checkbox, deck.name);
+    return label;
+  });
+  byId('exam-chapters').replaceChildren(...picks);
+  const count = candidates.filter(d => !excludedChapters.has(d.id)).length;
+  byId('exam-chapter-summary').textContent = `选择章节（${count}/${candidates.length}）`;
+}
 
 function eligible() {
-  const scope = examScope.value || 'all';
-  return all.filter(q => scope.startsWith('deck:') ? String(q.deck.id) === scope.slice(5) : belongs(q, scope));
+  const ids = new Set(scopedExamChapters().filter(d => !excludedChapters.has(d.id)).map(d => d.id));
+  return all.filter(q => ids.has(q.deck.id));
 }
 
 function saveExam() {
@@ -137,7 +168,7 @@ function makeExamRow(question, picked) {
   const label = document.createElement('button');
   label.className = 'exam-preview';
   label.onclick = () => previewQuestion(question);
-  label.textContent = `${question.deck.name} · 第 ${question.number} 题`;
+  label.textContent = `${question.deck.name} · 第 ${question.number} 题 · ${types[questionType(question)]}`;
   const button = document.createElement('button');
   button.className = 'outline';
   button.textContent = picked ? '移除' : '加入';
@@ -152,9 +183,11 @@ function makeExamRow(question, picked) {
 }
 
 function renderBuilder() {
+  renderChapterChoices();
   const pool = eligible();
+  const type = byId('exam-filter-type').value;
   const term = byId('exam-query').value.trim().toLowerCase();
-  const available = pool.filter(q => !selected.includes(q.id) &&
+  const available = pool.filter(q => !selected.includes(q.id) && (!type || questionType(q) === type) &&
     `${q.deck.name} 第${q.number}题 ${q.number} ${q.text}`.toLowerCase().includes(term));
   byId('exam-pool').replaceChildren(...available.map(q => makeExamRow(q,false)));
   byId('exam-selection').replaceChildren(...selected.map(id => makeExamRow(byQuestionId.get(id),true)));
@@ -162,6 +195,17 @@ function renderBuilder() {
   byId('exam-size').max = pool.length;
   byId('exam-status').textContent = `范围内 ${pool.length} 道，当前可加入 ${available.length} 道`;
   byId('exam-start').disabled = !selected.length;
+  byId('exam-export').disabled = !selected.length || exportingPaper;
+  const useQuotas = byId('exam-method').value === 'typed';
+  byId('exam-total-field').hidden = useQuotas;
+  byId('exam-size').disabled = useQuotas;
+  byId('exam-quotas').hidden = !useQuotas;
+  for (const key of Object.keys(types)) {
+    const available = pool.filter(q => questionType(q) === key).length;
+    byId('available-' + key).textContent = `可选 ${available} 道`;
+    byId('exam-' + key).disabled = !useQuotas;
+  }
+  byId('exam-random').disabled = !pool.length;
   const completed = paperProgress().size;
   byId('exam-start').textContent = completed && completed === selected.length ? '重新做卷' : completed ? `继续做卷（${completed}/${selected.length}）` : '开始做卷';
   byId('exam-random').textContent = selected.length ? '随机替换试卷' : '随机组卷';
@@ -229,17 +273,61 @@ function modeFromUrl() {
   return key || 'today';
 }
 
-examScope.onchange = () => renderBuilder();
+let exportingPaper = false;
+examScope.onchange = () => { excludedChapters.clear(); renderBuilder(); };
+byId('exam-all-chapters').onclick = () => { excludedChapters.clear(); renderBuilder(); };
+byId('exam-no-chapters').onclick = () => {
+  for (const deck of scopedExamChapters()) excludedChapters.add(deck.id);
+  renderBuilder();
+};
+byId('exam-method').onchange = renderBuilder;
+byId('exam-filter-type').onchange = renderBuilder;
+byId('exam-export').onclick = async () => {
+  if (!selected.length || exportingPaper) return;
+  exportingPaper = true;
+  byId('exam-export').disabled = true;
+  const status = byId('exam-export-status');
+  status.textContent = '正在生成 PDF…';
+  try {
+    await downloadPracticePaper(selected.map(id => byQuestionId.get(id)));
+    status.textContent = 'PDF 已生成';
+  } catch (error) {
+    console.warn('PDF export failed',error);
+    status.textContent = 'PDF 导出失败，请检查网络后重试。';
+  } finally {
+    exportingPaper = false;
+    byId('exam-export').disabled = !selected.length;
+  }
+};
 byId('exam-query').oninput = renderBuilder;
 byId('random-form').onsubmit = event => {
   event.preventDefault();
   const pool = eligible();
-  const n = Number(byId('exam-size').value);
-  if (!Number.isInteger(n) || n < 1 || n > pool.length) return;
-  selected = shuffled(pool).slice(0,n).map(q => q.id);
+  let draft;
+  if (byId('exam-method').value === 'typed') {
+    draft = [];
+    for (const [key,name] of Object.entries(types)) {
+      const n = Number(byId('exam-' + key).value);
+      const candidates = pool.filter(q => questionType(q) === key);
+      if (!Number.isInteger(n) || n < 0 || n > candidates.length) {
+        byId('exam-status').textContent = `${name}最多可选 ${candidates.length} 道，请调整数量或选题章节。`;
+        return;
+      }
+      draft.push(...shuffled(candidates).slice(0,n));
+    }
+    if (!draft.length) {
+      byId('exam-status').textContent = '请至少指定一道题。';
+      return;
+    }
+  } else {
+    const n = Number(byId('exam-size').value);
+    if (!Number.isInteger(n) || n < 1 || n > pool.length) return;
+    draft = shuffled(pool).slice(0,n);
+  }
+  selected = draft.map(q => q.id);
   saveExam();
   renderBuilder();
-  toast(`已随机抽取 ${n} 道题，可继续增删`);
+  toast(`已随机抽取 ${selected.length} 道题，可继续增删`);
 };
 byId('exam-start').onclick = beginExam;
 byId('exam-return').onclick = () => openMode('builder');
@@ -249,6 +337,7 @@ byId('library-all').onclick = () => openMode('all');
 byId('clear-library').onclick = () => {
   byId('search').value = '';
   byId('deck').value = '0';
+  byId('filter-type').value = '';
   filter();
 };
 byId('course-select').onchange = event => {
@@ -257,6 +346,7 @@ byId('course-select').onchange = event => {
   byId('search').value = '';
   updateChapters();
   examScope.value = course;
+  excludedChapters.clear();
   openMode(inLibrary() || ['builder','history'].includes(mode) ? mode : 'today');
 };
 
@@ -390,11 +480,12 @@ function matchesMode(question) {
 function filter({keepPosition = false} = {}) {
   refreshRecords();
   const deck = Number(byId('deck').value);
+  const type = byId('filter-type').value;
   const term = byId('search').value.trim().toLowerCase().replace(/\s+/g, '');
   function matchesFilter(question) {
     const searchable = (question.text + question.deck.name + question.type).toLowerCase().replace(/\s+/g, '');
     if (mode === 'today') return belongs(question);
-    return belongs(question) && (!deck || question.deck.id === deck) && searchable.includes(term) && matchesMode(question);
+    return belongs(question) && (!deck || question.deck.id === deck) && (!type || questionType(question) === type) && searchable.includes(term) && matchesMode(question);
   }
   queue = inExtra() ? extraBatch.pending : inExam() ? selected.filter(id => !examRun.done.has(id)).map(id => byQuestionId.get(id)) : mode === 'today' ? todayQueue(matchesFilter) : (keepPosition ? queue : practiceOrder).filter(matchesFilter);
   index = keepPosition && queue.length ? index % queue.length : 0;
@@ -426,7 +517,7 @@ function render() {
     : '没有符合条件的题目。可切换分类或清除筛选。';
   byId('position').textContent = isRevisiting() ? `已做 · ${revisit + 1} / ${reviewedTrail.length}` : question ? `第 ${index + 1} / ${queue.length} 题` : '0 道题';
   if (!question) return;
-  const title = `第 ${question.number} 题 · ${question.type}`;
+  const title = `第 ${question.number} 题 · ${types[questionType(question)]}`;
   const starred = Boolean(records[question.id]?.star);
   byId('chapter').textContent = question.deck.name;
   byId('title').textContent = title;
@@ -591,7 +682,7 @@ byId('add-current').onclick = () => {
   render();
   toast('已加入试卷');
 };
-byId('deck').onchange = () => { revisit = -1; filter(); };
+byId('deck').onchange = byId('filter-type').onchange = () => { revisit = -1; filter(); };
 byId('search').oninput = () => { revisit = -1; filter(); };
 byId('reveal').onclick = () => showAnswer(true);
 byId('hide').onclick = () => showAnswer(false);

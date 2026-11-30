@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>拾光 · 复习室</title>
-<link rel="stylesheet" href="style.css?v=portable">
+<link rel="stylesheet" href="style.css?v=paper">
 </head>
 <body>
 <aside>
@@ -42,9 +42,23 @@
   </section>
   <section id="builder" hidden aria-label="自由组卷">
     <section class="exam-settings">
-      <label>选题范围 <select id="exam-scope"></select></label>
+      <label>选题课程 <select id="exam-scope"></select></label>
+      <details class="exam-chapter-details">
+        <summary id="exam-chapter-summary">选择章节</summary>
+        <div class="exam-actions">
+          <button class="outline" type="button" id="exam-all-chapters">全选</button>
+          <button class="outline" type="button" id="exam-no-chapters">清空</button>
+        </div>
+        <div id="exam-chapters" class="chapter-picks"></div>
+      </details>
       <form id="random-form">
-        <label>抽题数量 <input id="exam-size" type="number" min="1" value="10" required></label>
+        <label>抽题方式 <select id="exam-method"><option value="mixed">混合随机</option><option value="typed">按题型配额</option></select></label>
+        <label id="exam-total-field">总题数 <input id="exam-size" type="number" min="1" value="10" required></label>
+        <div class="type-quotas" id="exam-quotas" hidden>
+          <label>选择题 <input id="exam-choice" type="number" min="0" value="0" step="1"><small id="available-choice"></small></label>
+          <label>填空题 <input id="exam-fill" type="number" min="0" value="0" step="1"><small id="available-fill"></small></label>
+          <label>大题 <input id="exam-long" type="number" min="0" value="0" step="1"><small id="available-long"></small></label>
+        </div>
         <button class="outline" id="exam-random" type="submit">随机组卷</button>
       </form>
       <p id="exam-status" role="status"></p>
@@ -52,13 +66,18 @@
     <div class="exam-grid">
       <section class="exam-panel">
         <h2>题库</h2>
+        <label class="exam-type-label">筛选题型 <select id="exam-filter-type"><option value="">全部题型</option><option value="choice">选择题</option><option value="fill">填空题</option><option value="long">大题</option></select></label>
         <label class="exam-search">查找题目 <input id="exam-query" type="search" placeholder="题号或章节"></label>
         <ul id="exam-pool" class="exam-list"></ul>
       </section>
       <section class="exam-panel">
         <div class="exam-panel-head"><h2>我的试卷</h2><span id="exam-count"></span></div>
         <ul id="exam-selection" class="exam-list"></ul>
-        <button id="exam-start" class="primary">开始做卷</button>
+        <div class="exam-actions">
+          <button id="exam-start" class="primary">开始做卷</button>
+          <button id="exam-export" class="outline" type="button">导出 PDF</button>
+        </div>
+        <p id="exam-export-status" role="status"></p>
       </section>
     </div>
   </section>
@@ -104,6 +123,7 @@
     </nav>
     <div class="library-inputs">
       <label>章节 <select id="deck"><option value="0">全部章节</option></select></label>
+      <label>题型 <select id="filter-type"><option value="">全部题型</option><option value="choice">选择题</option><option value="fill">填空题</option><option value="long">大题</option></select></label>
       <label class="search">搜索 <input id="search" type="search" placeholder="题号、章节或关键词"></label>
       <button class="outline" id="clear-library" type="button">清除筛选</button>
     </div>
@@ -170,7 +190,7 @@
   </div>
 </dialog>
 <div id="toast" role="status"></div>
-<script type="module" src="document-view.mjs?v=portable"></script>
-<script src="data.js"></script><script src="complex-data.js?v=portable"></script><script src="app.js?v=portable"></script>
+<script type="module" src="document-view.mjs?v=paper"></script>
+<script src="data.js"></script><script src="complex-data.js?v=paper"></script><script src="paper-export.js?v=paper"></script><script src="app.js?v=paper"></script>
 </body>
 </html>

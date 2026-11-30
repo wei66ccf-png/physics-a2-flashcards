@@ -300,3 +300,15 @@ h1 { font-size:clamp(1.85rem,4vw,2.8rem); }
   .data-actions button { padding:.3rem .65rem; }
 }
 .pdf-recovery { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:10px; padding:0 12px 14px; }
+.exam-settings #random-form { flex:1 1 100%; flex-wrap:wrap; }
+.exam-chapter-details { flex:1 1 100%; padding:8px 0; border-top:1px solid var(--line); }
+.exam-chapter-details summary { cursor:pointer; color:var(--accent); }
+.exam-chapter-details .exam-actions { margin-top:8px; }
+.chapter-picks { display:grid; grid-template-columns:repeat(auto-fit,minmax(10.5rem,1fr)); gap:7px 12px; margin-top:9px; }
+.chapter-picks input { width:auto; accent-color:var(--accent); }
+.type-quotas { display:flex; flex-wrap:wrap; gap:7px 12px; }
+.type-quotas small { color:var(--muted); }
+.exam-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.exam-type-label { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+.exam-type-label select { width:auto; }
+#exam-export-status { font-size:.9rem; color:var(--muted); margin-top:7px; }
