@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>拾光 · 复习室</title>
-<link rel="stylesheet" href="style.css?v=workspace">
+<link rel="stylesheet" href="style.css?v=portable">
 </head>
 <body>
 <aside>
@@ -18,7 +18,12 @@
     <button data-mode="builder" aria-pressed="false">自由组卷</button>
     <button data-mode="history" aria-pressed="false">练习历史</button>
   </nav>
-  <button class="outline export" id="export">导出学习记录</button>
+  <div class="data-actions">
+    <button class="outline" id="export" type="button">导出学习记录</button>
+    <button class="outline" id="import" type="button">导入学习记录</button>
+    <input id="import-file" type="file" accept=".json,application/json" hidden>
+    <p id="import-status" role="status"></p>
+  </div>
 </aside>
 <main>
   <header>
@@ -103,7 +108,11 @@
       <button class="outline" id="clear-library" type="button">清除筛选</button>
     </div>
   </section>
-  <div class="toolbar"><span id="position" aria-live="polite"></span></div>
+  <div class="toolbar" id="card-nav" aria-label="题目导航">
+    <button class="outline" id="prev" type="button">上一题</button>
+    <span id="position" aria-live="polite"></span>
+    <button class="outline" id="next" type="button">下一题</button>
+  </div>
   <article id="card">
     <div class="cardhead">
       <div><p id="chapter"></p><h2 id="title"></h2></div>
@@ -137,9 +146,9 @@
       </div>
     </div>
     <div class="pager">
-      <button class="outline" id="prev">上一题</button>
+      <p id="nav-note" hidden></p>
       <a id="original" target="_blank" rel="noopener">原题 PDF</a>
-      <button class="outline" id="next">下一题</button>
+
     </div>
   </article>
   <p id="empty" hidden>没有符合条件的题目。可以切换章节或清除搜索词。</p>
@@ -161,7 +170,7 @@
   </div>
 </dialog>
 <div id="toast" role="status"></div>
-<script type="module" src="document-view.mjs?v=workspace"></script>
-<script src="data.js"></script><script src="complex-data.js?v=workspace"></script><script src="app.js?v=random"></script>
+<script type="module" src="document-view.mjs?v=portable"></script>
+<script src="data.js"></script><script src="complex-data.js?v=portable"></script><script src="app.js?v=portable"></script>
 </body>
 </html>

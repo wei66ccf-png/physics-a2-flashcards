@@ -289,3 +289,14 @@ h1 { font-size:clamp(1.85rem,4vw,2.8rem); }
   aside .export { margin-top:0; padding-block:.28rem; }
   .library-controls { margin-top:12px; }
 }
+
+.data-actions { display:grid; gap:7px; }
+#import-status:not(:empty) { font-size:.88rem; color:var(--muted); }
+#card-nav { margin:16px 0 8px; }
+#card-nav #position { margin:0; }
+#nav-note { font-size:.85rem; }
+@media(max-width:720px) {
+  .data-actions { display:flex; flex-wrap:wrap; }
+  .data-actions button { padding:.3rem .65rem; }
+}
+.pdf-recovery { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:10px; padding:0 12px 14px; }

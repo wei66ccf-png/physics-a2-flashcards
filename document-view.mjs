@@ -4,20 +4,37 @@ const vendor = new URL('./vendor/pdfjs/', import.meta.url);
 GlobalWorkerOptions.workerSrc = new URL('pdf.worker.min.mjs', vendor).href;
 const documents = new Map();
 
-function loadDocument(file) {
-  if (!documents.has(file)) {
-    const task = getDocument({
-      url: new URL(file, import.meta.url).href,
+async function fetchDocument(file, reload) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(new URL(file, import.meta.url), {
+      signal: controller.signal,
+      cache: reload ? 'reload' : 'default',
+    });
+    if (!response.ok || response.status === 206) throw new Error('PDF download incomplete');
+    const data = new Uint8Array(await response.arrayBuffer());
+    if (data[0] !== 37 || data[1] !== 80 || data[2] !== 68 || data[3] !== 70 || data[4] !== 45) {
+      throw new Error('Invalid PDF response');
+    }
+    return data;
+  } finally { clearTimeout(timer); }
+}
+
+function loadDocument(file, reload = false) {
+  if (!documents.has(file) || reload) {
+    const promise = fetchDocument(file,reload).then(data => getDocument({
+      data,
       cMapUrl: new URL('cmaps/', vendor).href,
       cMapPacked: true,
       standardFontDataUrl: new URL('standard_fonts/', vendor).href,
       useWasm: false,
       isEvalSupported: false,
-    });
-    documents.set(file, task.promise.catch(error => {
-      documents.delete(file);
+    }).promise).catch(error => {
+      if (documents.get(file) === promise) documents.delete(file);
       throw error;
-    }));
+    });
+    documents.set(file,promise);
   }
   return documents.get(file);
 }
@@ -34,7 +51,23 @@ class PdfCard extends HTMLElement {
     this.status.className = 'pdf-status';
     this.status.setAttribute('role','status');
     this.status.hidden = true;
-    this.append(this.surface, this.status);
+    this.recovery = document.createElement('div');
+    this.recovery.className = 'pdf-recovery';
+    this.recovery.hidden = true;
+    this.retry = document.createElement('button');
+    this.retry.className = 'outline';
+    this.retry.type = 'button';
+    this.retry.textContent = '重试题面';
+    this.retry.onclick = () => {
+      this.lastDraw = '';
+      this.draw(true);
+    };
+    this.direct = document.createElement('a');
+    this.direct.target = '_blank';
+    this.direct.rel = 'noopener';
+    this.direct.textContent = '直接打开 PDF';
+    this.recovery.append(this.retry,this.direct);
+    this.append(this.surface, this.status, this.recovery);
     this.observer = new ResizeObserver(() => this.draw());
     this.observer.observe(this);
     this.draw();
@@ -55,16 +88,18 @@ class PdfCard extends HTMLElement {
     this.fallback.hidden = false;
     this.lastDraw = '';
     this.status.hidden = true;
+    this.recovery.hidden = true;
     this.draw();
   }
 
-  async draw() {
+  async draw(reload = false) {
     const card = this.dataset.card;
     const width = this.clientWidth;
     if (!width || !card) return;
     const key = card + ':' + width;
     if (key === this.lastDraw) return;
     this.lastDraw = key;
+    this.recovery.hidden = true;
     if (this.surface.hidden && !this.fallback.hasAttribute('src')) {
       this.status.textContent = '正在加载题面…';
       this.status.hidden = false;
@@ -73,7 +108,9 @@ class PdfCard extends HTMLElement {
     this.task?.cancel();
     const [deck, side, number] = card.split(':');
     try {
-      const pdf = await loadDocument(`assets/${deck}-${side}-cards.pdf`);
+      const file = `assets/${deck}-${side}-cards.pdf`;
+      this.direct.href = new URL(file, import.meta.url).href + '#page=' + number;
+      const pdf = await loadDocument(file,reload);
       const page = await pdf.getPage(Number(number));
       if (generation !== this.generation) return;
       const viewport = page.getViewport({scale: width / page.getViewport({scale:1}).width});
@@ -113,9 +150,10 @@ class PdfCard extends HTMLElement {
       await new TextLayer({textContentSource:text, container:layer, viewport}).render();
     } catch (error) {
       if (generation !== this.generation || error.name === 'RenderingCancelledException') return;
-      if (this.surface.hidden && !this.fallback.hasAttribute('src')) {
-        this.status.textContent = '题面加载失败，请刷新重试。';
+      if (this.surface.hidden) {
+        this.status.textContent = this.fallback.hasAttribute('src') ? '高清题面暂未加载，当前显示备用图片。' : '题面加载失败，可以重试或直接打开 PDF。';
         this.status.hidden = false;
+        this.recovery.hidden = false;
       }
       console.warn('PDF card unavailable', error);
     }

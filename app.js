@@ -102,6 +102,10 @@ function shuffled(items) {
   return result;
 }
 let index = 0;
+let reviewedTrail = [];
+let revisit = -1;
+const isRevisiting = () => revisit >= 0;
+const currentQuestion = () => isRevisiting() ? reviewedTrail[revisit] : queue[index];
 let revealed = false;
 let toastTimer;
 
@@ -169,6 +173,8 @@ const libraryTitles = {all:'题库', due:'已到期', hard:'重点重练', star:
 
 function openMode(next) {
   mode = next;
+  revisit = -1;
+  reviewedTrail = [];
   if (mode === 'today' || inLibrary()) practiceOrder = shuffled(all);
   if (!inExtra()) extraBatch = null;
   const view = inExam() ? 'builder' : inExtra() ? 'today' : inLibrary() ? 'all' : mode;
@@ -397,14 +403,14 @@ function filter({keepPosition = false} = {}) {
 }
 
 function render() {
-  const question = queue[index];
+  const question = currentQuestion();
   showDailyProgress();
   const scoped = all.filter(q => belongs(q));
   const mastered = scoped.filter(q => ['good','easy'].includes(records[q.id]?.grade)).length;
   byId('stats').textContent = inExtra() ? `已完成 ${extraBatch.total - queue.length} / ${extraBatch.total} 道` : inExam() ? `已完成 ${examRun.done.size} / ${selected.length} 道` : `${courseNames[course]} · ${scoped.length} 道题 · 已掌握 ${mastered} 道`;
   byId('daily-section').hidden = mode !== 'today';
   byId('study-filters').hidden = !inLibrary();
-  const paperComplete = inExam() && !queue.length;
+  const paperComplete = inExam() && !queue.length && !question;
   byId('exam-finished').hidden = !paperComplete;
   byId('study').hidden = paperComplete;
   if (paperComplete) {
@@ -412,12 +418,13 @@ function render() {
     return;
   }
   byId('card').hidden = !question;
+  byId('card-nav').hidden = !question;
   byId('empty').hidden = Boolean(question);
   byId('shuffle').disabled = mode === 'today' || queue.length < 2;
   byId('empty').textContent = mode === 'today'
     ? dailyCounts().completed >= target ? '今日目标已完成。可在上方选择加练范围和题数。' : '当前没有安排的题目。可在重点重练中加练，或稍后回来复习。'
     : '没有符合条件的题目。可切换分类或清除筛选。';
-  byId('position').textContent = question ? `第 ${index + 1} / ${queue.length} 题` : '0 道题';
+  byId('position').textContent = isRevisiting() ? `已做 · ${revisit + 1} / ${reviewedTrail.length}` : question ? `第 ${index + 1} / ${queue.length} 题` : '0 道题';
   if (!question) return;
   const title = `第 ${question.number} 题 · ${question.type}`;
   const starred = Boolean(records[question.id]?.star);
@@ -432,8 +439,10 @@ function render() {
   byId('prompt').alt = question.deck.name + '，' + title + '原题';
   const pdfPath = question.deck.source || `assets/${question.deck.id}-q.pdf`;
   byId('original').href = ((typeof offlinePDF === 'function' && offlinePDF(pdfPath)) || pdfPath) + '#page=' + question.page;
-  byId('prev').disabled = index === 0;
-  byId('next').disabled = index === queue.length - 1;
+  byId('prev').disabled = isRevisiting() ? revisit === 0 : index === 0 && !reviewedTrail.length;
+  byId('next').disabled = isRevisiting() ? revisit === reviewedTrail.length - 1 && !queue.length : index >= queue.length - 1;
+  byId('nav-note').hidden = queue.length !== 1 || isRevisiting();
+  byId('nav-note').textContent = '当前范围只剩这一道未完成的题';
   const hasAnswer = Boolean(question.answer);
   byId('solution').hidden = !revealed || !hasAnswer;
   byId('no-answer').hidden = hasAnswer;
@@ -442,8 +451,8 @@ function render() {
   byId('add-current').textContent = selected.includes(question.id) ? '已加入试卷' : '加入试卷';
   byId('add-current').disabled = selected.includes(question.id);
   byId('add-current').hidden = inExam();
-  byId('rating').hidden = !revealed;
-  byId('reveal').hidden = revealed;
+  byId('rating').hidden = !revealed || isRevisiting();
+  byId('reveal').hidden = revealed || (isRevisiting() && !hasAnswer);
   if (revealed) {
     for (const button of ratingButtons) {
       const level = button.dataset.grade;
@@ -464,25 +473,37 @@ function render() {
 }
 
 function move(offset, scroll = true) {
-  if (index + offset < 0 || index + offset >= queue.length) return;
-  index += offset;
+  if (isRevisiting()) {
+    const next = revisit + offset;
+    if (next < 0) return;
+    if (next < reviewedTrail.length) revisit = next;
+    else if (queue.length) { revisit = -1; index = 0; }
+    else return;
+  } else if (offset < 0 && index === 0 && reviewedTrail.length) {
+    revisit = reviewedTrail.length - 1;
+  } else {
+    const next = index + offset;
+    if (next < 0 || next >= queue.length) return;
+    index = next;
+  }
   revealed = false;
   render();
-  if (scroll) byId('card').scrollIntoView({block:'start'});
+  if (scroll) byId('card-nav').scrollIntoView({block:'nearest'});
 }
 
 function showAnswer(show) {
-  if (!queue.length) return;
+  const question = currentQuestion();
+  if (!question || (isRevisiting() && !question.answer)) return;
   revealed = show;
   render();
-  const target = byId(show ? queue[index].answer ? 'hide' : 'rating-first' : 'reveal');
+  const target = byId(show ? question.answer ? 'hide' : 'rating-first' : 'reveal');
   target.focus({preventScroll:true});
   target.scrollIntoView({block:'nearest'});
 }
 
 function grade(level) {
   const question = queue[index];
-  if (!revealed || !question) return;
+  if (isRevisiting() || !revealed || !question) return;
   refreshRecords();
   const now = Date.now();
   const day = dayKey(new Date(now));
@@ -502,6 +523,9 @@ function grade(level) {
   const attempts = attemptsFor(prior).concat({day, at:now, grade:level});
   records[question.id] = {...prior, ...schedule, grade:level, reviewDay:day, lastReviewedAt:now, attempts};
   if (save()) toast(level === 'hard' ? '已加入重点重练，10 分钟后到期' : '已安排下次复习');
+  if (inExam() || inExtra() || mode === 'today') {
+    reviewedTrail.push(question);
+  }
   if (inExam()) {
     examRun.done.add(question.id);
     savePaperProgress();
@@ -560,21 +584,23 @@ for (const button of modeButtons) {
 }
 for (const button of ratingButtons) button.onclick = () => grade(button.dataset.grade);
 byId('add-current').onclick = () => {
-  const question = queue[index];
+  const question = currentQuestion();
   if (!question || selected.includes(question.id)) return;
   selected.push(question.id);
   saveExam();
   render();
   toast('已加入试卷');
 };
-byId('deck').onchange = () => filter();
-byId('search').oninput = () => filter();
+byId('deck').onchange = () => { revisit = -1; filter(); };
+byId('search').oninput = () => { revisit = -1; filter(); };
 byId('reveal').onclick = () => showAnswer(true);
 byId('hide').onclick = () => showAnswer(false);
-byId('prev').onclick = () => move(-1);
-byId('next').onclick = () => move(1);
+byId('prev').onclick = () => move(-1, false);
+byId('next').onclick = () => move(1, false);
 byId('star').onclick = () => {
-  const question = queue[index];
+  const question = currentQuestion();
+  if (!question) return;
+  refreshRecords();
   records[question.id] = {...records[question.id], star:!records[question.id]?.star};
   save();
   if (mode === 'star') filter({keepPosition:true});
@@ -587,17 +613,121 @@ byId('shuffle').onclick = () => {
 byId('reset').onclick = () => {
   if (!confirm('清空当前浏览器中记录的掌握程度和收藏？')) return;
   records = {};
+  reviewedTrail = [];
+  revisit = -1;
   save();
   filter();
 };
 byId('export').onclick = () => {
-  const data = JSON.stringify({app:'拾光 · 大学物理 A2', dailyGoal:target, records}, null, 2);
+  refreshRecords();
+  const data = JSON.stringify({app:'拾光 · 复习室', version:1, exportedAt:new Date().toISOString(), dailyGoal:target, records}, null, 2);
   const url = URL.createObjectURL(new Blob([data],{type:'application/json'}));
   const link = document.createElement('a');
   link.href = url;
   link.download = '拾光A2-学习记录.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url),1000);
+};
+function normalizeBackupRecord(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const validGrade = grade => ['hard','good','easy'].includes(grade);
+  const validDay = day => typeof day === 'string' && /^\d{4}-\d{1,2}-\d{1,2}$/.test(day);
+  const timestamp = at => Number.isFinite(at) && at >= 0 && at <= 8640000000000000;
+  const record = {};
+  if (value.star === true) record.star = true;
+  if (validGrade(value.grade)) record.grade = value.grade;
+  if (validDay(value.reviewDay)) record.reviewDay = value.reviewDay.split('-').map(Number).join('-');
+  if (timestamp(value.due)) record.due = value.due;
+  if (timestamp(value.lastReviewedAt)) record.lastReviewedAt = value.lastReviewedAt;
+  if (Number.isInteger(value.intervalDays) && value.intervalDays >= 0 && value.intervalDays <= maxIntervalDays) record.intervalDays = value.intervalDays;
+  if (Array.isArray(value.attempts)) {
+    const attempts = value.attempts.filter(a => a && validDay(a.day) && validGrade(a.grade))
+      .map(a => ({day:a.day.split('-').map(Number).join('-'), grade:a.grade, at:timestamp(a.at) ? a.at : null}));
+    if (attempts.length) record.attempts = attempts;
+  }
+  return record.star || hasPracticed(record) ? record : null;
+}
+
+function mergeQuestionRecord(local, imported) {
+  const attempts = [...attemptsFor(local),...attemptsFor(imported)];
+  const stamp = record => record?.lastReviewedAt || attemptsFor(record).reduce((latest,a) => Math.max(latest,a.at || 0),0);
+  const localDay = normalizeDay(local?.reviewDay);
+  const importedDay = normalizeDay(imported.reviewDay);
+  const importedIsNewer = !hasPracticed(local) ||
+    (importedDay && localDay ? importedDay > localDay || importedDay === localDay && stamp(imported) > stamp(local) : stamp(imported) > stamp(local));
+  const scheduled = hasPracticed(imported) && importedIsNewer ? imported : local || {};
+  const merged = {...scheduled, star:Boolean(local?.star || imported.star)};
+  const precise = new Set(attempts.filter(a => a.at).map(a => normalizeDay(a.day)+':'+a.grade));
+  const unique = new Map();
+  for (const attempt of attempts) {
+    const key = normalizeDay(attempt.day)+':'+attempt.grade;
+    if (!attempt.at && precise.has(key)) continue;
+    unique.set(key+':'+(attempt.at || 0),attempt);
+  }
+  if (unique.size) merged.attempts = [...unique.values()];
+  return merged;
+}
+
+function applyBackup(backup) {
+  if (!backup?.records || typeof backup.records !== 'object' || Array.isArray(backup.records)) {
+    throw new Error('请选择从「拾光」导出的 JSON 文件');
+  }
+  refreshRecords();
+  const previous = records;
+  const merged = {...previous};
+  let count = 0;
+  let favorites = 0;
+  for (const [id, value] of Object.entries(backup.records)) {
+    if (!byQuestionId.has(id)) continue;
+    const incoming = normalizeBackupRecord(value);
+    if (!incoming) continue;
+    merged[id] = mergeQuestionRecord(merged[id],incoming);
+    count++;
+    if (incoming.star) favorites++;
+  }
+  if (!count && Object.keys(backup.records).length) throw new Error('文件中没有可识别的题目记录');
+  records = merged;
+  if (!save()) {
+    records = previous;
+    throw new Error('浏览器无法保存导入数据');
+  }
+  try {
+    if (localStorage.getItem(goalKey) === null && Number.isInteger(backup.dailyGoal) &&
+        backup.dailyGoal >= 1 && backup.dailyGoal <= all.length) {
+      localStorage.setItem(goalKey,String(backup.dailyGoal));
+      target = backup.dailyGoal;
+      byId('goal').value = target;
+    }
+  } catch {}
+  const status = `已导入 ${count} 道题的记录，包含 ${favorites} 道收藏`;
+  if (mode === 'history') renderHistory();
+  else if (mode === 'builder') renderBuilder();
+  else if (inExtra() && extraBatch.kind === 'new') {
+    extraBatch.pending = extraBatch.pending.filter(q => !hasPracticed(records[q.id]));
+    saveExtra();
+    if (extraBatch.pending.length) { revisit = -1; filter(); }
+    else openMode('today');
+  } else { revisit = -1; filter(); }
+  return status;
+}
+
+byId('import').onclick = () => byId('import-file').click();
+byId('import-file').onchange = async event => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  byId('import').disabled = true;
+  try {
+    const status = applyBackup(JSON.parse((await file.text()).replace(/^\uFEFF/, '')));
+    byId('import-status').textContent = status;
+    toast(status);
+  } catch (error) {
+    const message = error instanceof SyntaxError ? '文件不是有效的 JSON' : error.message;
+    byId('import-status').textContent = message;
+    toast(message);
+  } finally {
+    event.target.value = '';
+    byId('import').disabled = false;
+  }
 };
 const reader = byId('reader');
 const readerScroll = byId('reader-scroll');
@@ -653,7 +783,7 @@ byId('zoom-in').onclick = () => updateReaderZoom(zoomIndex + 1);
 document.addEventListener('keydown', event => {
   if (event.repeat || reader.open || mode === 'builder' || mode === 'history') return;
   if (event.altKey || event.ctrlKey || event.metaKey || event.target.closest('input, select, textarea')) return;
-  if (event.code === 'Space' && !event.target.closest('button, a') && queue.length) {
+  if (event.code === 'Space' && !event.target.closest('button, a') && currentQuestion()) {
     event.preventDefault();
     showAnswer(!revealed);
   }
