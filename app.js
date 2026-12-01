@@ -19,6 +19,7 @@ function refreshRecords() {
   try { records = {...records, ...readRecords()}; } catch {}
 }
 
+const supportsAnswer = question => Boolean(question.answer || question.hasAnswer);
 const hasPracticed = record => Boolean(record?.grade || record?.reviewDay || record?.attempts?.length);
 let target = 10;
 try {
@@ -534,7 +535,7 @@ function render() {
   byId('next').disabled = isRevisiting() ? revisit === reviewedTrail.length - 1 && !queue.length : index >= queue.length - 1;
   byId('nav-note').hidden = queue.length !== 1 || isRevisiting();
   byId('nav-note').textContent = '当前范围只剩这一道未完成的题';
-  const hasAnswer = Boolean(question.answer);
+  const hasAnswer = supportsAnswer(question);
   byId('solution').hidden = !revealed || !hasAnswer;
   byId('no-answer').hidden = hasAnswer;
   byId('reveal').firstChild.textContent = hasAnswer ? '查看本题答案 ' : '完成本题并自评 ';
@@ -556,7 +557,8 @@ function render() {
           : schedule.intervalDays + ' 天后复习';
     }
     if (!hasAnswer) return;
-    byId('answer').src = question.answer;
+    if (question.answer) byId('answer').src = question.answer;
+    else byId('answer').removeAttribute('src');
     const answerCard = `${question.deck.id}:a:${question.number}`;
     if (byId('answer-document').dataset.card !== answerCard) byId('answer-document').dataset.card = answerCard;
     byId('answer').alt = question.deck.name + '，' + title + '参考答案';
@@ -584,10 +586,10 @@ function move(offset, scroll = true) {
 
 function showAnswer(show) {
   const question = currentQuestion();
-  if (!question || (isRevisiting() && !question.answer)) return;
+  if (!question || (isRevisiting() && !supportsAnswer(question))) return;
   revealed = show;
   render();
-  const target = byId(show ? question.answer ? 'hide' : 'rating-first' : 'reveal');
+  const target = byId(show ? supportsAnswer(question) ? 'hide' : 'rating-first' : 'reveal');
   target.focus({preventScroll:true});
   target.scrollIntoView({block:'nearest'});
 }
