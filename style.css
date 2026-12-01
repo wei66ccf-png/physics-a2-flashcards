@@ -312,3 +312,48 @@ h1 { font-size:clamp(1.85rem,4vw,2.8rem); }
 .exam-type-label { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
 .exam-type-label select { width:auto; }
 #exam-export-status { font-size:.9rem; color:var(--muted); margin-top:7px; }
+
+/* Use a visible surface and border for every interactive action. */
+button, .button-link, .exam-chapter-details summary, .pdf-recovery a {
+  border:1px solid #a99d8c;
+  border-radius:9px;
+  background:#fffdf8;
+  color:var(--ink);
+  box-shadow:0 1px 0 #3b2a2015;
+  min-height:40px;
+}
+.button-link, .pdf-recovery a {
+  display:inline-flex;
+  align-items:center;
+  padding:.48rem .78rem;
+  text-decoration:none;
+  white-space:nowrap;
+}
+button.outline, .exam-list .exam-preview, .history-group button, footer button {
+  border:1px solid #a99d8c;
+  background:#fffdf8;
+  text-decoration:none;
+}
+.exam-list .exam-preview, .history-group button, footer button { padding:.33rem .65rem; }
+.workspace-nav button, .library-tabs button {
+  border:1px solid #bfb4a4;
+  background:#faf7f0;
+}
+.workspace-nav button[aria-pressed=true], .library-tabs button[aria-pressed=true] {
+  border:1px solid var(--accent);
+  background:var(--accent);
+  color:white;
+}
+.exam-chapter-details summary {
+  display:list-item;
+  width:fit-content;
+  padding:.42rem .78rem;
+}
+button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+button:disabled {
+  opacity:1; background:#ece8e0; color:#746c62; border-color:#c9c1b6; box-shadow:none;
+}
+.button-link:hover, .pdf-recovery a:hover, .exam-chapter-details summary:hover { background:#f4ece1; }
+@media(max-width:720px) {
+  button, .button-link, .exam-chapter-details summary, .pdf-recovery a { min-height:42px; }
+}
